@@ -2715,6 +2715,22 @@ mod tests {
         assert_eq!(view_at(ic, gc), None);
     }
 
+    /// Entries in `Views::list` that are placed views at an address in
+    /// `range`. Other tests run in parallel and add their own entries, so a
+    /// test counts only the addresses it uses instead of the global length.
+    fn placed_entries_in(range: std::ops::Range<u64>) -> usize {
+        VIEWS
+            .read()
+            .unwrap()
+            .list
+            .iter()
+            .filter(|(v, _)| match v {
+                View::Placed(_, _, d) => range.contains(&(u64::from(d[10]) | u64::from(d[11]) << 32)),
+                _ => false,
+            })
+            .count()
+    }
+
     #[test]
     fn placed_views_above_one_tib_stay_inline() {
         let addr: u64 = 0x175_838f_a160; // > 1 TiB (40 bits), within 64 TiB (46 bits)
@@ -2725,10 +2741,10 @@ mod tests {
         desc[10] = addr as u32;
         desc[11] = (addr >> 32) as u32;
         let view = View::Placed(false, resource, desc);
-        let before = views_len();
+        let before = placed_entries_in(addr..addr + 1);
         let [i, g] = words_for(view.clone());
         assert_eq!(g >> KIND_SHIFT, PLACED, "placed view above 1 TiB must stay inline");
-        assert_eq!(views_len(), before, "inline placed view must not spill into Views::list");
+        assert_eq!(placed_entries_in(addr..addr + 1), before, "inline placed view must not spill into Views::list");
         assert_eq!(view_at(i, g), Some(view));
     }
 
@@ -2750,7 +2766,8 @@ mod tests {
         desc[5] = 9;
         let (canon_res, _) = canonical_placed(false, resource, desc);
         let shapes = || VIEWS.read().unwrap().shapes.iter().filter(|s| s.1 == canon_res).count();
-        let before_entries = views_len();
+        let range = 0xd_5000_0000u64..0xd_5000_0000u64 + 1_000 * 0x1_0000;
+        let before_entries = placed_entries_in(range.clone());
         for n in 0..1_000u32 {
             // Varying padding (resource[1], resource[13], SRV desc[3], Tex2D union tail desc[8..10])
             // + ImageFormat + MemoryType + float TextureWarnLevelOfDetail + TexturePerfModulation
@@ -2769,6 +2786,6 @@ mod tests {
             create_placed_srv(null, &resource, &desc, at);
         }
         assert_eq!(shapes(), 1, "varying LOD hints, SRV padding, and union tail must collapse to 1 shape");
-        assert_eq!(views_len(), before_entries, "no entries leaked to Views::list");
+        assert_eq!(placed_entries_in(range), before_entries, "no entries leaked to Views::list");
     }
 }
