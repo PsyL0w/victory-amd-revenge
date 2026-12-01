@@ -5519,9 +5519,11 @@ impl Shadow {
         ranges
     }
 
-    /// What is to go up to the card, taken.
+    /// What is to go up to the card, taken: in order, ranges that overlap or
+    /// touch as one, as [`card_dirty`] takes them. (Workers note their runs
+    /// in no set order, so the list itself can hold one stretch in pieces.)
     pub(crate) fn take_dirty(&self) -> Vec<(usize, usize)> {
-        std::mem::take(&mut *self.card.as_ref().unwrap().dirty.lock().unwrap())
+        joined(std::mem::take(&mut *self.card.as_ref().unwrap().dirty.lock().unwrap()))
     }
 }
 
