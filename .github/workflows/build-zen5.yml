@@ -1,0 +1,69 @@
+name: Build victory.exe (Zen 5 / 9800X3D)
+
+# Builds victory.exe tuned for AMD Zen 5 CPUs (Ryzen 9000 / 9800X3D) and
+# uploads it as a downloadable artifact. Run it from the Actions tab
+# ("Run workflow"), or it runs by itself on every push to main, dev or a feat/ branch.
+#
+# To use the result: open the finished run, download "victory-zen5",
+# unzip it, and copy victory.exe and the D3D12 folder over the ones next to
+# "VIctory Launcher.cmd" (keep a backup of the old victory.exe first).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, dev, "feat/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-zen5-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Zen 5 instructions (AVX-512 included). This exe will NOT start on older
+  # CPUs; the official release build (x86-64-v3) is the one for everyone else.
+  RUSTFLAGS: -C target-cpu=znver5
+
+jobs:
+  build:
+    name: Build (znver5)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      # The version pinned in rust-toolchain.toml.
+      - run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: znver5
+
+      # D3D12 Agility SDK runtime (fetched from nuget.org at a pinned hash).
+      - name: Agility SDK
+        run: cargo xtask agility
+
+      # The repository's asset-policy check.
+      - name: Policy
+        run: cargo xtask policy
+
+      - name: Build
+        run: cargo build --release --locked -p victory
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target\release\victory.exe $out\
+          if (Test-Path target\release\D3D12) { Copy-Item -Recurse target\release\D3D12 $out\ }
+          "Built for Zen 5 (target-cpu=znver5) from $env:GITHUB_SHA" | Set-Content $out\BUILD-INFO.txt
+          Get-ChildItem -Recurse $out | Format-Table FullName, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: victory-zen5
+          path: dist
+          retention-days: 30
