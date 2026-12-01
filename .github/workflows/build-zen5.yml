@@ -22,9 +22,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  # Zen 5 instructions (AVX-512 included). This exe will NOT start on older
-  # CPUs; the official release build (x86-64-v3) is the one for everyone else.
-  RUSTFLAGS: -C target-cpu=znver5
 
 jobs:
   build:
@@ -49,16 +46,29 @@ jobs:
       - name: Policy
         run: cargo xtask policy
 
+      # Zen 5 instructions (AVX-512 included). The exe will NOT start on older
+      # CPUs; the official release build (x86-64-v3) is the one for everyone
+      # else. --target keeps RUSTFLAGS off build scripts and proc macros, which
+      # run on GitHub's own (non-Zen 5) machine. With --target the profile
+      # folder moves, so the Agility runtime is copied where build.rs looks.
       - name: Build
-        run: cargo build --release --locked -p victory
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-cpu=znver5
+        run: |
+          $t = "target\x86_64-pc-windows-msvc\release"
+          New-Item -ItemType Directory -Force $t | Out-Null
+          if (Test-Path target\release\D3D12) { Copy-Item -Recurse -Force target\release\D3D12 $t\ }
+          cargo build --release --locked -p victory --target x86_64-pc-windows-msvc
 
       - name: Package
         shell: pwsh
         run: |
           $out = "dist"
           New-Item -ItemType Directory -Force $out | Out-Null
-          Copy-Item target\release\victory.exe $out\
-          if (Test-Path target\release\D3D12) { Copy-Item -Recurse target\release\D3D12 $out\ }
+          $t = "target\x86_64-pc-windows-msvc\release"
+          Copy-Item $t\victory.exe $out\
+          if (Test-Path $t\D3D12) { Copy-Item -Recurse $t\D3D12 $out\ }
           "Built for Zen 5 (target-cpu=znver5) from $env:GITHUB_SHA" | Set-Content $out\BUILD-INFO.txt
           Get-ChildItem -Recurse $out | Format-Table FullName, Length
 
